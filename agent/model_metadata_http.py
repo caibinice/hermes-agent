@@ -74,6 +74,7 @@ def resolve_verify(base_url: str = ""):
 def stream(url: str, *, headers=None, params=None, timeout=10.0, verify=None):
     import httpx
     from agent.deadline import DeadlineExpired, run_bounded_sync
+    from agent.proxy_bypass import is_loopback_host
     from hermes_cli.urllib_security import url_origin
 
     origin = url_origin(url)
@@ -85,7 +86,10 @@ def stream(url: str, *, headers=None, params=None, timeout=10.0, verify=None):
         # resolver search list and NO_PROXY, so it is another recipient than ``h``.
         return hop_url.scheme, hop_url.raw_host, hop_url.port
 
-    first_origin = hop_origin(httpx.URL(url))
+    target = httpx.URL(url)
+    first_origin = hop_origin(target)
+    # System proxies can omit the loopback exception. Keep proxy routing for redirects to other hosts.
+    mounts = {str(httpx.URL(scheme="all", host=target.host)): None} if is_loopback_host(target.host) else None
 
     def scope_credentials(request):
         if hop_origin(request.url) != first_origin:
@@ -99,6 +103,7 @@ def stream(url: str, *, headers=None, params=None, timeout=10.0, verify=None):
         verify=resolve_verify() if verify is None else verify,
         timeout=timeout,
         follow_redirects=True,
+        mounts=mounts,
         event_hooks={"request": [scope_credentials]},
     ) as client:
         def fetch():

@@ -67,6 +67,26 @@ def test_redirect_credentials_and_proxy_routing_are_preserved(servers, monkeypat
     assert seen[-1][0] == "http://probe.invalid/models"
 
 
+def test_loopback_metadata_uses_the_server_even_without_no_proxy(servers, monkeypatch):
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.path)
+            self.send_response(200 if self.path == "/v1/models" else 502)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    endpoint = servers(Handler)
+    monkeypatch.setenv("HTTP_PROXY", servers(Handler))
+    monkeypatch.setenv("NO_PROXY", "")
+    monkeypatch.delenv("no_proxy", raising=False)
+    assert model_metadata_http.get(endpoint + "/v1/models").status_code == 200
+    assert seen == ["/v1/models"]
+
+
 def test_redirect_to_trailing_dot_host_drops_custom_credentials(servers, monkeypatch):
     """``127.0.0.1.`` misses NO_PROXY, so that hop goes to the proxy: only a same-host hop keeps keys."""
     seen = []
